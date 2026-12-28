@@ -429,6 +429,27 @@ def recoverable(error, mode):
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
 
+def refusal_hint(s, cmd, error, verdict):
+    if verdict == "deny":
+        return None
+    if (
+        s.mode == "drive"
+        and error == "open_not_found"
+        and cmd.verb == "open"
+        and s.platform == "macos"
+        and not s.target_app
+        and not s.private_capture
+        and cmd.args["text"].startswith(("/", "~/"))
+        and cmd.args["text"].lower().endswith((".ppt", ".pptx"))
+    ):
+        return (
+            "No document opened. Use Finder to inspect the user-specified folder. "
+            "Check spacing and .ppt versus .pptx. Verify the exact intended presentation "
+            "before editing; ask if ambiguous. Do not retry open on a file."
+        )
+    return recoverable(error, s.mode)
+
+
 def client_to_session(at, frame):
     """A client-clock time on the session clock, offset by the newest frame
     (its client timestamp vs when it reached the brain; on loopback the
@@ -598,7 +619,9 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif self._recoveries < MAX_RECOVERIES and (
+                hint := refusal_hint(s, cmd, error, timing.extra.get("verdict"))
+            ):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1

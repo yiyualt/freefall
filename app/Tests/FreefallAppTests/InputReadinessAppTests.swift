@@ -67,6 +67,17 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(status?.problems == ["model-key"])
 }
 
+@MainActor @Test func acceptedTextClearsThePreviousAnswer() {
+    let (s, _) = readinessState(.init(screenRecording: true, accessibility: true, microphone: .allowed))
+    s.answer = "Previous"
+    s.answerNote = "Previous note"
+    s.answerIsProblem = true
+    s.ask(" ")
+    #expect(s.answer == "Previous")
+    s.ask("你好")
+    #expect(s.answer == nil && s.answerNote == nil && !s.answerIsProblem)
+}
+
 @MainActor @Test func anOldFrameIsNoProofOfScreenRecording() {
     let (s, _) = readinessState(.init(screenRecording: false, accessibility: true, microphone: .allowed))
     s.session?.noteScreenFrame(at: Date().addingTimeInterval(-60))

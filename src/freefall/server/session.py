@@ -848,7 +848,13 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                await self.stop()
+                scope = d.get("scope")
+                reason = {
+                    "escape": "Stop requested",
+                    "user-input": "User input interrupted this task",
+                    "permission": "Permission unavailable",
+                }.get(scope if isinstance(scope, str) else "", "Client interrupted this task")
+                await self.stop(reason=reason)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "routines.set":
@@ -1671,7 +1677,7 @@ class Session:
         self.job = asyncio.create_task(run())
         return self.job
 
-    async def stop(self, notify=True):
+    async def stop(self, notify=True, *, reason=None):
         self.stopping = True
         try:
             cancelled = []
@@ -1699,6 +1705,8 @@ class Session:
             await asyncio.gather(*waits)
             if self.current:
                 self.stopped.add(self.current)
+                if reason:
+                    self.tasks.note(reason, self.current)
                 self.tasks.done(self.current)
                 self.current = None
         finally:

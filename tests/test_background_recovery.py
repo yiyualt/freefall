@@ -374,6 +374,65 @@ def test_copy_grammar():
     assert "copy X Y W H" not in system_prompt(platform="macos")
 
 
+def test_drive_three_greetings_have_distinct_replies(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    replies = ["你好一", "你好二", "你好三"]
+    planner(monkeypatch, [[f'say "{reply}"', 'done "ok"'] for reply in replies], [])
+
+    async def run():
+        async with client("drive", platform="macos", drive_consent=True) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            ids = set()
+            for reply in replies:
+                await send(ws, "input.text.append", text="你好")
+                assert (await until(ws, "say"))["text"] == reply
+                for _ in range(2):
+                    await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+                task = await until(ws, "task.updated", state="done")
+                ids.add(task["task_id"])
+            assert len(ids) == 3
+
+    asyncio.run(run())
+
+
+def test_drive_document_boundaries():
+    from types import SimpleNamespace
+    from freefall.server.dispatch import refusal_hint
+
+    s = SimpleNamespace(mode="drive", platform="macos", target_app=None, private_capture=False)
+    cmd = parse_line('open "/tmp/标题.pptx"')
+    assert refusal_hint(s, cmd, "open_not_found", None)
+    assert not refusal_hint(s, cmd, "open_not_found", "deny")
+    assert not refusal_hint(s, cmd, "permission", None)
+    for path in ("https://example.com/x.ppt", "Missing", "/tmp/test.app"):
+        assert not refusal_hint(s, parse_line(f'open "{path}"'), "open_not_found", None)
+    s.private_capture = True
+    assert not refusal_hint(s, cmd, "open_not_found", None)
+
+
+def test_drive_presentation_replans_only_on_missing_document(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [['open "/tmp/标题.ppt"'], ['open "Finder"'], ['done "found"']], seen)
+
+    async def run():
+        async with client("drive", platform="macos", drive_consent=True) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="find 标题")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == 'open "/tmp/标题.ppt"'
+            await send(ws, "computer.command.results",
+                       results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=False, error="open_not_found")])
+            next_cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert next_cmd["line"] == 'open "Finder"'
+            assert "No document opened" in str(seen[-1])
+            await ack(ws, next_cmd)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
 def test_drive_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     seen = []
