@@ -140,7 +140,7 @@ def test_deepseek_stream(mock, monkeypatch):
     seen = mock(
         lambda r: sse(
             [
-                {"choices": [{"delta": {"role": "assistant", "content": None, "reasoning_content": "hidden"}}]},
+                {"choices": [{"delta": {"role": "assistant", "content": None, "reasoning_content": "wait 500\n"}}]},
                 {"choices": [{"delta": {"content": "click 1 2\n"}}]},
                 {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
             ]
@@ -153,9 +153,18 @@ def test_deepseek_stream(mock, monkeypatch):
     assert seen[0].headers["authorization"] == "Bearer d"
     body = json.loads(seen[0].content)
     assert body["model"] == "deepseek-flash" and body["stream"] is True
-    assert body["thinking"] == {"type": "disabled"}
+    assert body["thinking"] == {"type": "enabled"}
+    assert body["reasoning_effort"] == "low"
+    assert body["max_tokens"] == 50 + 2048
     assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
     assert (p.timing.input_tokens, p.timing.output_tokens) == (7, 2)
+
+
+def test_other_deepseek_models_keep_the_original_budget_and_thinking_mode():
+    body = get_provider("deepseek:deepseek-v4-pro", Config()).payload(MSGS, [], 600)
+    assert body["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in body
+    assert body["max_tokens"] == 600
 
 
 def test_deepseek_needs_its_key(mock, monkeypatch):

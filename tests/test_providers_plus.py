@@ -494,9 +494,11 @@ def test_reasoning_effort_reaches_openai_compatible_servers():
         assert body["reasoning_effort"] == "none" and "think" not in body, spec
 
 
-def test_reasoning_effort_is_never_sent_to_hosted_routers():
+def test_generic_effort_does_not_override_hosted_provider_settings():
     cfg = Config(reasoning_effort="high")
-    for spec in ("openrouter:qwen/qwen3-vl-8b", "deepseek:deepseek-flash", "vercel:openai/gpt-5"):
+    flash = get_provider("deepseek:deepseek-flash", cfg).payload([Message("user", "hi")], [], 600)
+    assert flash["reasoning_effort"] == "low"
+    for spec in ("openrouter:qwen/qwen3-vl-8b", "deepseek:deepseek-v4-pro", "vercel:openai/gpt-5"):
         p = get_provider(spec, cfg)
         body = (
             p.request([Message("user", "hi")], [], [], 10)

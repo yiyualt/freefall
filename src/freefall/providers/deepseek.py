@@ -1,7 +1,7 @@
 """DeepSeek Chat Completions (OpenAI format), streamed.
 
-`deepseek:deepseek-flash` always names the newest Flash model, which reads
-images. `deepseek-v4-pro` is text only, so it cannot plan from the screen."""
+`deepseek:deepseek-flash` follows the newest Flash model (currently
+DeepSeek-V4.1-Flash-1214). `deepseek-v4-pro` is text only."""
 
 from __future__ import annotations
 
@@ -10,6 +10,10 @@ from typing import Sequence
 from ..commands import NORM1000
 from .base import Frame, Message, ProviderError
 from .openai_compatible import OpenAICompatibleProvider
+
+# The API counts reasoning against max_tokens. Allow room for low-effort
+# reasoning in addition to the planner's small command budget.
+FLASH_REASONING_HEADROOM = 2048
 
 
 class DeepSeekProvider(OpenAICompatibleProvider):
@@ -28,9 +32,12 @@ class DeepSeekProvider(OpenAICompatibleProvider):
 
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
         p = super().payload(messages, images, max_tokens)
-        # Thinking is on by default at high effort. It would delay the first
-        # command and can use up max_tokens before any command is written.
-        p["thinking"] = {"type": "disabled"}
+        if self.model == "deepseek-flash":
+            p["thinking"] = {"type": "enabled"}
+            p["reasoning_effort"] = "low"
+            p["max_tokens"] = max_tokens + FLASH_REASONING_HEADROOM
+        else:
+            p["thinking"] = {"type": "disabled"}
         return p
 
 
