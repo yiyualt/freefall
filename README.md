@@ -1,3 +1,5 @@
+> Development fork maintained at [yiyualt/freefall](https://github.com/yiyualt/freefall), based on Freefall v0.3.2. Use branch `fix/freefall-drive-fe003` for the maintained changes. See [repository and configuration notes](02开发说明/仓库与配置.md) for the contribution workflow, DeepSeek Thinking Low changes, and the 30-turn / 600-second development budget. Build this branch to run these changes. Upstream release downloads contain upstream code.
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">
@@ -7,7 +9,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml"><img src="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/yiyualt/freefall/actions/workflows/ci.yml"><img src="https://github.com/yiyualt/freefall/actions/workflows/ci.yml/badge.svg?branch=fix%2Ffreefall-drive-fe003" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Windows-preview-0078D4" alt="Windows preview">
@@ -55,7 +57,7 @@ Homebrew is not published yet. Use the one-line installer or the DMG above.
 From source (needs the Command Line Tools, `xcode-select --install`, no Xcode, and Python 3.11+ or [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-git clone https://github.com/walidboulanouar/freefall && cd freefall
+git clone --branch fix/freefall-drive-fe003 https://github.com/yiyualt/freefall && cd freefall
 make app                      # Python brain in .venv + Freefall.app, one command
 open app/build/Freefall.app
 ```
@@ -78,7 +80,7 @@ Steps for the agent:
 ```bash
 curl -fsSL https://walidboulanouar.github.io/freefall/install.sh | sh      # checks the SHA-256, installs Freefall.app, opens it
 # or, from source:
-git clone https://github.com/walidboulanouar/freefall && cd freefall && make app && open app/build/Freefall.app
+git clone --branch fix/freefall-drive-fe003 https://github.com/yiyualt/freefall && cd freefall && make app && open app/build/Freefall.app
 ```
 
 Steps for you, in the Freefall window that opens:
