@@ -180,6 +180,51 @@ def test_loopback_base_url_never_goes_through_the_proxy(site, base_url, monkeypa
     proxied.assert_not_awaited()
 
 
+def test_openai_live_gateway_isolated_from_standard_openai(monkeypatch):
+    from freefall.providers.base import ProviderError
+
+    monkeypatch.setenv("OPENAI_API_KEY", "standard")
+    monkeypatch.delenv("FREEFALL_OPENAI_REALTIME_BASE_URL", raising=False)
+    monkeypatch.delenv("FREEFALL_OPENAI_BASE_URL", raising=False)
+    cfg = Config()
+    spec = "openai-realtime:gpt-realtime-2.1"
+    assert make_backend(spec, cfg).url() == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
+    cfg.base_urls["openai-realtime"] = "http://127.0.0.1:8082/v1"
+    with pytest.raises(ProviderError, match="dedicated"):
+        make_backend(spec, cfg)
+    cfg.set_key_env("openai-realtime", "TEST_REALTIME_TOKEN")
+    monkeypatch.setenv("TEST_REALTIME_TOKEN", "dedicated")
+    backend = make_backend(spec, cfg)
+    assert backend.url() == "ws://127.0.0.1:8082/v1/realtime?model=gpt-realtime-2.1"
+    assert backend._key == "dedicated"
+    assert cfg.api_key("openai") == "standard"
+    assert cfg.base_url("openai") == "https://api.openai.com/v1"
+    monkeypatch.delenv("FREEFALL_ALLOW_CLEARTEXT_BASE_URL", raising=False)
+    cfg.base_urls["openai-realtime"] = "http://remote.invalid/v1"
+    with pytest.raises(ValueError, match="cleartext"):
+        make_backend(spec, cfg)
+
+
+def test_openai_live_gateway_no_redirect_or_tls_on_local_ws(monkeypatch):
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
+
+    from freefall.live.openai import _GatewayConnect
+
+    backend = OpenAIRealtimeBackend(api_key="dedicated", base_url="http://localhost:8082/v1", gateway=True)
+    dial = _GatewayConnect(backend.url())
+    error = InvalidStatus(Response(302, "Found", Headers({"Location": "ws://other.invalid/v1"})))
+    assert dial.process_redirect(error) is error
+    cm = AsyncMock()
+    mock_dial = Mock(return_value=cm)
+    monkeypatch.setattr("freefall.live.openai._GatewayConnect", mock_dial)
+    asyncio.run(backend.connect("sys", []))
+    assert mock_dial.call_args.kwargs["ssl"] is None
+    assert mock_dial.call_args.kwargs["proxy"] is None
+    assert mock_dial.call_args.kwargs["additional_headers"]["Authorization"] == "Bearer dedicated"
+
+
 def test_openai_session_update_has_tools_and_vad():
     b = OpenAIRealtimeBackend(api_key="k")
     from freefall.live import TOOLS

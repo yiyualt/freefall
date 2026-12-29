@@ -43,6 +43,13 @@ def usage_from(u: dict[str, Any]) -> Usage:
     return out
 
 
+class _GatewayConnect(connect):
+    """Never forward the gateway bearer token to a redirect target."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
 class OpenAIRealtimeBackend:
     max_fps = 0.5  # every image is a separate item billed on each reply
     # For about 2 s after an act, changed frames (mostly small crops) go out
@@ -63,6 +70,7 @@ class OpenAIRealtimeBackend:
         silence_ms: int = 300,
         speak: bool = False,
         transcribe: str | None = "gpt-4o-mini-transcribe",
+        gateway: bool = False,
     ):
         if not api_key:
             raise ProviderError(f"no {self.vendor} API key")
@@ -70,6 +78,7 @@ class OpenAIRealtimeBackend:
         self.name = f"{self.vendor}-realtime:{model}"
         self._key = api_key
         self.base_url = base_url.rstrip("/")
+        self.gateway = gateway
         self.silence_ms = silence_ms
         self.speak = speak
         self.transcribe = transcribe
@@ -84,7 +93,8 @@ class OpenAIRealtimeBackend:
         self._last_audio = 0
 
     def url(self) -> str:
-        return self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
+        base = "ws" + self.base_url.removeprefix("http")
+        return base + "/realtime?" + urlencode({"model": self.model})
 
     def session_update(self, system: str, tools: Sequence[ToolSpec]) -> dict:
         audio_in: dict[str, Any] = {
@@ -113,12 +123,13 @@ class OpenAIRealtimeBackend:
 
     async def connect(self, system: str, tools: Sequence[ToolSpec]) -> None:
         url = self.url()
-        self._cm = connect(
+        dial = _GatewayConnect if self.gateway else connect
+        self._cm = dial(
             url,
-            ssl=ssl.create_default_context(cafile=certifi.where()),
+            ssl=ssl.create_default_context(cafile=certifi.where()) if url.startswith("wss://") else None,
             additional_headers={"Authorization": f"Bearer {self._key}"},
             max_size=16 << 20,
-            proxy=ws_proxy(url),
+            proxy=None if self.gateway and url.startswith("ws://") else ws_proxy(url),
         )
         self._ws = await self._cm.__aenter__()
         await self._send(self.session_update(system, tools))
@@ -240,7 +251,18 @@ class OpenAIRealtimeBackend:
                 pass
 
 
+def _gateway_settings(config) -> tuple[str, str]:
+    url = config.base_url("openai-realtime")
+    key = config.api_key("openai-realtime")
+    if not key:
+        raise ProviderError("Live gateway requires a dedicated openai-realtime key")
+    return url, key
+
+
 def create(model: str, config, **kw) -> OpenAIRealtimeBackend:
+    if config.base_url_unchecked("openai-realtime"):
+        url, key = _gateway_settings(config)
+        return OpenAIRealtimeBackend(model or "gpt-realtime-2.1", api_key=key, base_url=url, gateway=True, **kw)
     return OpenAIRealtimeBackend(
         model or "gpt-realtime-2.1",
         api_key=config.api_key("openai"),
