@@ -1,6 +1,6 @@
 # Contributing
 
-Development for this fork takes place in [yiyualt/freefall](https://github.com/yiyualt/freefall). Start new branches from `develop` and target that branch when opening a pull request here. The [repository and configuration notes](02开发说明/仓库与配置.md) describe the maintained changes and task budget. The upstream contribution process below remains available as project background.
+Development for this fork takes place in [yiyualt/freefall](https://github.com/yiyualt/freefall). Start new branches from `develop` and target that branch when opening a pull request here. The [repository and configuration notes](开发说明/仓库与配置.md) describe the maintained changes and task budget. The upstream contribution process below remains available as project background.
 
 Thanks for helping. A few rules keep this project safe to run on people's machines.
 
