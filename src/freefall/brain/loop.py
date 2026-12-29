@@ -280,6 +280,9 @@ class BrainConfig:
     # the system, reach another app or copy the whole screen. Refused here
     # like Background's, with the rest of that turn.
     private_drive: bool = False
+    # The Drive opt-out also skips early completion and the final screen-change
+    # check. verify_done=False alone intentionally keeps those checks.
+    accept_planner_done: bool = False
 
 
 # macOS chords loginwindow handles even when posted to one app's process
@@ -2594,6 +2597,8 @@ class Brain:
         ad." does not skip it."""
         if self.cfg.guide or self.cfg.dry_run or not self._drew or self._ran_action:
             return False
+        if self.cfg.accept_planner_done and self._answered:
+            return False  # A written answer can be the whole task in any language.
         task = getattr(self, "task", "") or ""
         if show_task(task):
             return False
@@ -3040,6 +3045,7 @@ class Brain:
             early = None
             if (
                 self._turn_mutated
+                and not self.cfg.accept_planner_done
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
                 and not self._stroke_capped  # a drawing cut at the stroke limit is not finished
                 and not self._retyped  # typing the same text again is not progress (public #1313)
@@ -3201,6 +3207,17 @@ class Brain:
                 break
             if self._done_summary is not None:
                 summary = self._done_summary
+                if self.cfg.accept_planner_done:
+                    if self._repeat_blocked and self._after_repeat(changes0, result):
+                        break
+                    # A failed drawing (including an answer card) or inspection can
+                    # leave done in the stream. Do not report that turn as successful.
+                    if any(t.turn == turn and t.extra.get("error") for t in self.timings):
+                        result.status, result.error = "error", "a command failed in the final turn"
+                        break
+                    # Leave verified_p unset: the planner's summary was not checked.
+                    result.status, result.summary = "done", summary
+                    break
                 acted = self._last_mutating_cmd is not None
                 if (self.cfg.verify_done or acted) and await self._settle():
                     # The done turn's own action changed nothing on screen

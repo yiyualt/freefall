@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import os
 import struct
 import sys
 import time
@@ -58,6 +59,22 @@ WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+
+
+def drive_verification_enabled() -> bool:
+    """Read the Mac app's preference once per task. Only an explicit off opts out."""
+    if sys.platform == "darwin" and os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
+        try:
+            import CoreFoundation as cf
+
+            domain = "ai.freefall.app"
+            if cf.CFPreferencesAppSynchronize(domain):
+                enabled, valid = cf.CFPreferencesGetAppBooleanValue("driveVerifyCompletion", domain, None)
+                if valid:
+                    return bool(enabled)
+        except (ImportError, OSError):
+            pass  # Missing Cocoa support: keep the default checks.
+    return True
 
 
 class LiveStartError(ValueError):
@@ -492,6 +509,8 @@ class Session:
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
         self.platform = platform
+        if self.owner and resolve_platform(platform) == "macos" and not drive_verification_enabled():
+            log("Drive completion verification is off for non-Live tasks at connection time")
         if data.get("app_notes") is False:
             self.app_notes = False
         await self.emit(
@@ -992,7 +1011,7 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
-    def brain(self, provider=None, decider=None, planning=False, model=None):
+    def brain(self, provider=None, decider=None, planning=False, model=None, *, accept_planner_done=None):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands)."""
         cfg = self.cfg
@@ -1006,6 +1025,15 @@ class Session:
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
         sync_held(sink.held, self.state.get("held", []))
         guide = self.mode == "guide"
+        if accept_planner_done is None:
+            accept_planner_done = (
+                planning
+                and self.owner
+                and self.mode == "drive"
+                and self.live is None
+                and resolve_platform(self.platform) == "macos"
+                and not drive_verification_enabled()
+            )
         b = SessionBrain(
             provider=model or get_provider(provider or cfg.provider, cfg),
             decider=decision,
@@ -1023,6 +1051,7 @@ class Session:
             frame_ready=lambda f: self.frame_hold(f) is None and (self.fresh_after is None or f.t > self.fresh_after),
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
+                accept_planner_done=accept_planner_done,
                 max_turns=cfg.turns_for(self.mode),
                 max_seconds=cfg.max_seconds,
                 max_tokens=cfg.max_tokens,
@@ -1255,7 +1284,8 @@ class Session:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
                             hint = routines.handoff(b, routine)
-                            replayed, b = b, self.brain(planning=True)
+                            # A routine handoff is still the same task, even if Settings changed.
+                            replayed, b = b, self.brain(planning=True, accept_planner_done=b.cfg.accept_planner_done)
                             self.planning = b
                             # What the routine sent still counts: the planner
                             # asks before sending again (public #95).

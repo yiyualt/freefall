@@ -73,6 +73,7 @@ struct SettingsView: View {
                 LabeledContent("Input mode") {
                     ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
                 }
+                DriveVerificationToggle()
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text("Speed").accessibilityHidden(true)
