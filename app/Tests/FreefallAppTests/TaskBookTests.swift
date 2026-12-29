@@ -47,6 +47,19 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(TaskBook.stepIndex(cmd: "c_000000000001", session: "s_b", in: tasks)! == (0, 0))
 }
 
+@Test func abandonedHistoryKeepsItsStepsWithoutARunningTimer() {
+    let now = Date()
+    let finished = TaskRecord(id: "0", title: "Complete", state: "done", started: now, ended: now, mode: "drive")
+    let old = TaskRecord(id: "1", run: "old/1", title: "Earlier task", state: "active", started: now, mode: "drive",
+                         steps: [step("c1", "click 10 10")])
+    var tasks = [finished, old]
+    TaskBook.interruptActive(in: &tasks)
+    #expect(tasks[0] == finished)
+    #expect(tasks[1].state == "stopped" && tasks[1].ended == nil)
+    #expect(tasks[1].durationLabel == "Interrupted")
+    #expect(tasks[1].steps == old.steps && tasks[1].run == old.run)
+}
+
 @Test func olderHistoryFilesStillLoad() throws {
     let json = """
     [{"id":"2","title":"open Google Chrome","state":"done","started":700000000,"ended":700000010,"mode":"background","notes":[],

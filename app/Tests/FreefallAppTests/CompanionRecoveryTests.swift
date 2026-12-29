@@ -37,6 +37,30 @@ struct CompanionRecoveryTests {
         return s
     }
 
+    @Test func stoppingANewRequestNeverResumesThePreviousSessionsTimer() {
+        let (state, _, _) = app()
+        let s = session(state)
+        state.status = .connected
+        state.brainSession = "new"
+        state.tasks = [
+            TaskRecord(id: "1", run: "old/1", title: "Old", state: "active", started: Date(), mode: "drive"),
+            TaskRecord(id: "2", run: "new/1", title: "你好", state: "active", started: Date(), mode: "drive")
+        ]
+        #expect(state.current?.id == "2")
+        state.tasks[1].state = "stopped"
+        #expect(state.current == nil)
+        state.tasks[1].state = "active"
+        state.status = .unreachable("disconnected")
+        #expect(state.current == nil)
+        #expect(state.tasks[1].state == "stopped" && state.tasks[1].ended != nil)
+        state.session = ClientSession(config: SessionConfig())
+        state.brainSession = "next"
+        state.status = .connected
+        s.events.task(TaskUpdated(taskID: "1", state: "active", title: "Late event"))
+        #expect(state.current == nil)
+        #expect(state.tasks.count == 2)
+    }
+
     @Test func aLostConnectionRetriesByItselfThenSaysItGaveUp() {
         let (state, starts, delays) = app()
         let s = session(state)

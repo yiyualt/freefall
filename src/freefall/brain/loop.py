@@ -46,7 +46,7 @@ from ..decide import base as dq
 from ..decide.base import Decider
 from ..instant import is_browser
 from ..open_links import SCHEME
-from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import Message, Provider, ProviderError, StreamTiming, blip_delay, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -712,6 +712,7 @@ class Brain:
         self._turn_mutated = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
+        self._reading_reply = False
         self._blip_sleep = asyncio.sleep  # the wait before planning a turn again after a model blip; tests replace it
         self.last_point = None  # PointResult of the last `point` line
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
@@ -760,6 +761,27 @@ class Brain:
         self._drew = False  # a drawing (box, circle, ...) ran in this run
 
     # ------------------------------------------------------------------ utils
+    def first_command_progress(self) -> str | None:
+        """Progress at Stop, without the request, screen or any model text."""
+        if self.timings:
+            return None
+        if self._turn_no == 0:
+            return "Stopped before the first planning turn."
+        timing = getattr(self.provider, "timing", None)
+        if self._turn_commands:
+            stage = "the first command had not finished"
+        elif not self._reading_reply:
+            stage = "no command had started"
+        elif getattr(timing, "first_token_at", None) is not None:
+            stage = "reply text arrived but no command was ready"
+        elif getattr(timing, "headers_at", None) is not None:
+            stage = "the provider responded but no reply text had arrived"
+        elif isinstance(timing, StreamTiming):
+            stage = "waiting for the provider's response headers"
+        else:
+            stage = "waiting for the model reply"
+        return f"Planner turn {self._turn_no}: {stage}."
+
     def _log(self, type_: str, **fields) -> None:
         if self.telemetry:
             self.telemetry.event(type_, **fields)
@@ -2269,6 +2291,7 @@ class Brain:
                     done_queued = True
 
         guard = StreamGuard()
+        self._reading_reply = True
         try:
             async for raw_chunk in stream:
                 now = self.clock.now()
@@ -2340,6 +2363,7 @@ class Brain:
             stopped = True  # close the model stream below
             raise
         finally:
+            self._reading_reply = False
             if replan_task:
                 replan_task.cancel()
             aclose = getattr(stream, "aclose", None)

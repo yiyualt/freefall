@@ -68,7 +68,7 @@ struct HistoryView: View {
                 Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
             }
             Spacer()
-            Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+            Text(t.durationLabel).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
         }
         .frame(height: 34)
         .accessibilityElement(children: .combine)
@@ -119,7 +119,8 @@ struct HistoryView: View {
         let cal = Calendar.current
         let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
             : t.started.formatted(.dateTime.day().month(.abbreviated))
-        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
+        let timing = t.interrupted ? "Interrupted" : String(format: "%.1f s", t.duration)
+        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(timing)"
         if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }
         return s
     }

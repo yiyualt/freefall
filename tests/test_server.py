@@ -117,6 +117,53 @@ def test_streaming_and_audio(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    ("stage", "expected"),
+    [
+        ("headers", "waiting for the provider's response headers"),
+        ("text", "the provider responded but no reply text had arrived"),
+        ("partial", "reply text arrived but no command was ready"),
+        ("retry", "Planner turn 2: waiting for the provider's response headers"),
+    ],
+)
+def test_stop_before_first_command_explains_the_wait_without_saving_text(monkeypatch, stage, expected):
+    from freefall.providers.base import StreamTiming
+
+    waiting = asyncio.Event()
+
+    class SlowPlanner(FakeProvider):
+        attempts = 0
+
+        async def stream(self, *args, **kwargs):
+            self.attempts += 1
+            self.timing = StreamTiming()
+            if stage == "retry" and self.attempts == 1:
+                yield "unrecognized reply\n"
+                return
+            if stage in ("text", "partial"):
+                self.timing.mark_headers()
+            if stage == "partial":
+                self.timing.mark_token()
+                yield 'say "private incomplete reply'
+            waiting.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: SlowPlanner())
+
+    async def run():
+        async with client() as (ws, s):
+            await send(ws, "input.text.append", text="你好")
+            await asyncio.wait_for(waiting.wait(), timeout=3)
+            await send(ws, "computer.input.nack", scope="escape", cmd_ids=[])
+            stopped = await until(ws, "task.updated", state="stopped")
+            assert "Stop requested" in stopped["notes"]
+            detail = " ".join(stopped["notes"])
+            assert expected in detail and "你好" not in detail and "private" not in detail
+            assert s.job.done() and not s.pending
+
+    asyncio.run(run())
+
+
 def test_nack_stops_pending_and_requires_fresh_frame():
     async def run():
         async with client() as (ws, s):

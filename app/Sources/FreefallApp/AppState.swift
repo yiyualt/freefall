@@ -34,6 +34,8 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var notes: [String] = []
     var steps: [Step] = []
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
+    var interrupted: Bool { state == "stopped" && ended == nil }
+    var durationLabel: String { interrupted ? "Interrupted" : formatDuration(duration) }
     var landed: Bool { state == "done" }
 }
 
@@ -87,6 +89,15 @@ enum TaskBook {
     static func activeIndex(session: String?, in tasks: [TaskRecord]) -> Int? {
         let prefix = run(session: session, task: "")
         return tasks.firstIndex { $0.state == "active" && ($0.run?.hasPrefix(prefix) ?? false) }
+    }
+
+    /// A disconnected brain never sends its final task update. After an app
+    /// restart the exact end time is unknown, so keep that timestamp absent.
+    static func interruptActive(in tasks: inout [TaskRecord], at end: Date? = nil) {
+        for i in tasks.indices where tasks[i].state == "active" {
+            tasks[i].state = "stopped"
+            tasks[i].ended = tasks[i].ended ?? end
+        }
     }
 
     /// Records a finished command as a step of the active task, matching
@@ -337,7 +348,14 @@ final class AppState: ObservableObject {
     let microphones: AudioInputListing
     var pasteboard: PasteboardWriting = SystemPasteboard()
 
-    @Published var status: ConnectionStatus = .off
+    @Published var status: ConnectionStatus = .off {
+        didSet {
+            if oldValue == .connected && status != .connected {
+                TaskBook.interruptActive(in: &tasks, at: Date())
+                brainSession = nil
+            }
+        }
+    }
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
@@ -736,7 +754,11 @@ final class AppState: ObservableObject {
         return "\(p.name) needs a key. Paste it in Settings > Models."
     }
 
-    var current: TaskRecord? { tasks.first { $0.state == "active" } }
+    var current: TaskRecord? {
+        guard status == .connected, let brainSession,
+              let i = TaskBook.activeIndex(session: brainSession, in: tasks) else { return nil }
+        return tasks[i]
+    }
     var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" }.prefix(3)) }
 
     // MARK: - Session
@@ -1019,7 +1041,10 @@ final class AppState: ObservableObject {
         // The companion shows the brain's resting Listening only while the
         // mic is open; the stall stop (`checkMicrophoneAudio`) closes it too.
         s.microphoneOpen = { [weak self] in self.map { $0.listening || $0.live } ?? false }
-        s.events.task = { [weak self] t in self?.taskUpdated(t) }
+        s.events.task = { [weak self, weak s] t in
+            guard let self, let s, self.session === s, self.status == .connected else { return }
+            self.taskUpdated(t)
+        }
         s.events.commandDone = { [weak self] c, out in
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
             self?.commandDone(c, out)
@@ -1597,7 +1622,9 @@ enum HistoryStore {
     }
     static func load() -> [TaskRecord] {
         guard enabled, let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? []
+        var records = (try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? []
+        TaskBook.interruptActive(in: &records)
+        return records
     }
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }

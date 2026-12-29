@@ -1708,6 +1708,16 @@ class Session:
         return self.job
 
     async def stop(self, notify=True, *, reason=None):
+        # Cancellation clears self.planning and closes the model stream.
+        # Record the stage first so Stop before the first action is diagnosable.
+        progress = None
+        if reason and self.current:
+            if self.frames_held is not None:
+                progress = "Screen capture was paused."
+            elif self.planning is not None:
+                progress = self.planning.first_command_progress()
+            elif self.fresh_after is not None:
+                progress = "Waiting for a fresh screen frame."
         self.stopping = True
         try:
             cancelled = []
@@ -1737,6 +1747,8 @@ class Session:
                 self.stopped.add(self.current)
                 if reason:
                     self.tasks.note(reason, self.current)
+                    if progress:
+                        self.tasks.note(progress, self.current)
                 self.tasks.done(self.current)
                 self.current = None
         finally:
