@@ -1,4 +1,4 @@
-> Development fork maintained at [yiyualt/freefall](https://github.com/yiyualt/freefall), based on Freefall v0.3.2. Use branch `develop` for the maintained changes. See [repository and configuration notes](开发说明/仓库与配置.md) for the contribution workflow, DeepSeek Thinking Low changes, and the 30-turn / 600-second development budget. Build this branch to run these changes. Upstream release downloads contain upstream code.
+> Development fork maintained at [yiyualt/freefall](https://github.com/yiyualt/freefall), based on Freefall v0.3.2. Use branch `develop` for the maintained changes. See [repository and configuration notes](开发说明/仓库与配置.md) for the contribution workflow, DeepSeek Thinking Low changes, and how to set task limits on your Mac. Build this branch to run these changes. Upstream release downloads contain upstream code.
 
 <h1 align="center">
   <picture>
